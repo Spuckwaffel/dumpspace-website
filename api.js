@@ -22,7 +22,7 @@ function renderHashResults() {
     .map(
       (game) =>
         '<div class="hash-row">' + thumbHtml(game) +
-        '<a class="name" href="' + escapeHtml(gameUrl(game)) + '">' + highlightMatch(game.name, query) + '</a>' +
+        '<a class="name" href="' + escapeHtml(gameUrl(game)) + '">' + highlightMatch(game.name, query) + platformTagHtml(game) + '</a>' +
         '<span class="mono muted">' + escapeHtml(game.hash) + '</span>' +
         '<button class="button" type="button" data-copy-hash="' + escapeHtml(game.hash) + '">Copy DSAPI</button></div>',
     )
@@ -49,7 +49,7 @@ async function startApi() {
 
   try {
     const gameList = await dsJson(DS_DATA_ROOT + 'Games/GameList.json');
-    apiGames = dsGameList(gameList);
+    apiGames = dsGameList(gameList).flatMap((game) => game.platforms);
   } catch (error) {
     hashSearch.disabled = true;
     hashSearch.placeholder = 'Couldn’t load games: ' + error.message;

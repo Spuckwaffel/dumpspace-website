@@ -31,7 +31,11 @@ function filteredUpdates() {
 
     if (!query) return true;
 
-    return update.game.name.toLowerCase().includes(query) || update.uploader.toLowerCase().includes(query);
+    return (
+      update.game.name.toLowerCase().includes(query) ||
+      update.game.platform.toLowerCase().includes(query) ||
+      update.uploader.toLowerCase().includes(query)
+    );
   });
 }
 
@@ -60,7 +64,7 @@ function updateRowHtml(update, query) {
     '<span class="time">' + clockLabel(update.uploaded) + '</span>' +
     thumbHtml(update.game) +
     '<div style="min-width: 0"><a class="title stretched-link" href="' + escapeHtml(gameUrl(update.game)) + '">' + verb + ' <b>' + highlightMatch(update.game.name, query) + '</b></a>' +
-    '<div class="meta">by ' + uploaderLinkHtml(update.uploader, update.uploaderLink, query) + '</div></div>' +
+    '<div class="meta">by ' + uploaderLinkHtml(update.uploader, update.uploaderLink, query) + ' · ' + escapeHtml(update.game.platform) + '</div></div>' +
     '<div class="engine-cell"><span class="tag">' + escapeHtml(update.game.engine) + '</span></div></div>'
   );
 }

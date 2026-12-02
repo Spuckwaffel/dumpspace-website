@@ -57,13 +57,11 @@ function initials(name) {
   return (words[0] || '?').slice(0, 2).toUpperCase();
 }
 
-const THUMB_PARALLEL_LOADS = 4;
-
 const thumbSources = new Map();
 const thumbWaiting = new Map();
-const thumbQueue = [];
+const thumbNear = new WeakSet();
+const thumbLoading = new Set();
 
-let thumbsInFlight = 0;
 let thumbWorkerFailed = false;
 
 const thumbWorker = typeof OffscreenCanvas === 'undefined' ? null : new Worker('thumbs-worker.js');
@@ -90,53 +88,82 @@ function applyThumb(image, source) {
     });
 }
 
-function pumpThumbQueue() {
-  while (thumbsInFlight < THUMB_PARALLEL_LOADS && thumbQueue.length) {
-    thumbsInFlight++;
-    thumbWorker.postMessage(thumbQueue.pop());
+function isThumbWanted(url) {
+  for (const image of thumbWaiting.get(url) || []) {
+    if (image.isConnected && thumbNear.has(image)) return true;
   }
+
+  return false;
 }
 
 function requestThumb(image) {
   const url = image.dataset.thumb;
 
   if (thumbSources.has(url)) {
+    thumbObserver.unobserve(image);
     applyThumb(image, thumbSources.get(url));
     return;
   }
 
   if (!thumbWorker || thumbWorkerFailed) {
+    thumbObserver.unobserve(image);
     loadThumbDirectly(image);
     return;
   }
 
-  const waiting = thumbWaiting.get(url);
-  if (waiting) {
-    waiting.push(image);
-    return;
-  }
+  if (!thumbWaiting.has(url)) thumbWaiting.set(url, new Set());
 
-  thumbWaiting.set(url, [image]);
-  thumbQueue.push(url);
-  pumpThumbQueue();
+  thumbWaiting.get(url).add(image);
+
+  if (thumbLoading.has(url)) return;
+
+  thumbLoading.add(url);
+  thumbWorker.postMessage({ type: 'load', url });
+}
+
+function leaveThumb(image) {
+  thumbNear.delete(image);
+
+  const url = image.dataset.thumb;
+
+  if (thumbLoading.has(url) && !isThumbWanted(url)) thumbWorker.postMessage({ type: 'cancel', url });
+}
+
+function forgetThumb(image) {
+  thumbObserver.unobserve(image);
+  thumbNear.delete(image);
+
+  const waiting = thumbWaiting.get(image.dataset.thumb);
+  if (waiting) waiting.delete(image);
 }
 
 if (thumbWorker) {
   thumbWorker.onmessage = ({ data }) => {
-    thumbsInFlight--;
+    thumbLoading.delete(data.url);
+
+    if (data.cancelled) {
+      if (isThumbWanted(data.url)) {
+        thumbLoading.add(data.url);
+        thumbWorker.postMessage({ type: 'load', url: data.url });
+      }
+
+      return;
+    }
 
     const source = data.blob ? URL.createObjectURL(data.blob) : null;
     thumbSources.set(data.url, source);
 
-    for (const image of thumbWaiting.get(data.url) || []) applyThumb(image, source);
+    for (const image of thumbWaiting.get(data.url) || []) {
+      thumbObserver.unobserve(image);
+      applyThumb(image, source);
+    }
 
     thumbWaiting.delete(data.url);
-    pumpThumbQueue();
   };
 
   thumbWorker.onerror = () => {
     thumbWorkerFailed = true;
-    thumbQueue.length = 0;
+    thumbLoading.clear();
 
     for (const images of thumbWaiting.values()) {
       for (const image of images) loadThumbDirectly(image);
@@ -149,9 +176,12 @@ if (thumbWorker) {
 const thumbObserver = new IntersectionObserver(
   (entries) => {
     for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
+      if (!entry.isIntersecting) {
+        leaveThumb(entry.target);
+        continue;
+      }
 
-      thumbObserver.unobserve(entry.target);
+      thumbNear.add(entry.target);
       requestThumb(entry.target);
     }
   },
@@ -168,14 +198,14 @@ function forEachThumb(node, callback) {
 
 new MutationObserver((mutations) => {
   for (const mutation of mutations) {
-    for (const node of mutation.removedNodes) forEachThumb(node, (image) => thumbObserver.unobserve(image));
+    for (const node of mutation.removedNodes) forEachThumb(node, forgetThumb);
 
     for (const node of mutation.addedNodes) forEachThumb(node, (image) => thumbObserver.observe(image));
   }
 }).observe(document.documentElement, { childList: true, subtree: true });
 
 function thumbHtml(game) {
-  const imageUrl = encodeURI(DS_DATA_ROOT + game.directory + 'image.jpg');
+  const imageUrl = encodeURI(DS_DATA_ROOT + game.folder + 'image.jpg');
   const fallback = '<span class="thumb-fallback">' + escapeHtml(initials(game.name)) + '</span>';
 
   if (!thumbSources.has(imageUrl)) {
@@ -194,6 +224,14 @@ const EXTERNAL_ICON =
 
 function gameUrl(game) {
   return 'viewer.html?hash=' + encodeURIComponent(game.hash);
+}
+
+function platformListText(game) {
+  return game.platforms.map((platform) => platform.platform).join(', ');
+}
+
+function platformTagHtml(game) {
+  return ' <span class="faint">' + escapeHtml(game.platform) + '</span>';
 }
 
 function uploaderLinkHtml(name, link, query = '') {

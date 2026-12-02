@@ -44,10 +44,15 @@ function filteredGames() {
 
   if (homeState.engine) games = games.filter((game) => game.engine === homeState.engine);
 
-  if (homeState.uploader) games = games.filter((game) => game.uploader === homeState.uploader);
+  if (homeState.uploader) {
+    games = games.filter((game) => game.platforms.some((platform) => platform.uploader === homeState.uploader));
+  }
 
   if (query) {
-    games = games.filter((game) => game.name.toLowerCase().includes(query) || game.uploader.toLowerCase().includes(query));
+    const matchesPlatform = (platform) =>
+      platform.uploader.toLowerCase().includes(query) || platform.platform.toLowerCase().includes(query);
+
+    games = games.filter((game) => game.name.toLowerCase().includes(query) || game.platforms.some(matchesPlatform));
   }
 
   const byName = (a, b) => a.name.localeCompare(b.name);
@@ -134,7 +139,8 @@ function gameRowHtml(game, index, query) {
     '<div class="game-row" data-index="' + index + '"' + focused + '>' +
     thumbHtml(game) +
     '<div style="min-width: 0"><a class="name stretched-link" href="' + escapeHtml(gameUrl(game)) + '">' + highlightMatch(game.name, query) + '</a>' +
-    '<div class="sub">' + uploaderLinkHtml(game.uploader, game.uploaderLink, query) + '</div></div>' +
+    '<div class="sub">' + uploaderLinkHtml(game.uploader, game.uploaderLink, query) +
+    ' · ' + escapeHtml(platformListText(game)) + '</div></div>' +
     '<div class="engine-cell"><span class="tag">' + escapeHtml(game.engine) + '</span></div>' +
     '<div class="when">' + timeAgo(game.uploaded) + '</div></div>'
   );
@@ -146,7 +152,8 @@ function gameCardHtml(game, index, query) {
     thumbHtml(game) +
     '<a class="name stretched-link" href="' + escapeHtml(gameUrl(game)) + '">' + highlightMatch(game.name, query) + '</a>' +
     '<div class="sub">' + uploaderLinkHtml(game.uploader, game.uploaderLink, query) +
-    '<span class="num">' + escapeHtml(game.engine) + ' · ' + timeAgo(game.uploaded) + '</span></div></div>'
+    '<span class="num">' + escapeHtml(game.engine) + ' · ' + timeAgo(game.uploaded) + '</span></div>' +
+    '<div class="sub">' + escapeHtml(platformListText(game)) + '</div></div>'
   );
 }
 
@@ -217,7 +224,8 @@ function renderActivity() {
       '<div class="activity-item">' +
       thumbHtml(update.game) +
       '<div style="min-width: 0"><a class="title stretched-link" href="' + escapeHtml(gameUrl(update.game)) + '">' + verb + ' <b>' + escapeHtml(update.game.name) + '</b></a>' +
-      '<div class="meta">' + uploaderLinkHtml(update.uploader, update.uploaderLink) + ' · ' + timeAgo(update.uploaded) + '</div></div></div>';
+      '<div class="meta">' + uploaderLinkHtml(update.uploader, update.uploaderLink) + ' · ' + escapeHtml(update.game.platform) + ' · ' + timeAgo(update.uploaded) +
+      '</div></div></div>';
   }
 
   document.getElementById('activity').innerHTML = html;

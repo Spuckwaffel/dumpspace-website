@@ -1921,7 +1921,7 @@ function renderHistory(error = null) {
 
 function openHistory() {
   historyDrawer.hidden = false;
-  document.getElementById('history-subtitle').textContent = DS.game.name;
+  document.getElementById('history-subtitle').textContent = DS.game.name + ' · ' + DS.game.platform;
 
   renderHistory();
 
@@ -2320,6 +2320,16 @@ function setListOpen(open) {
 }
 
 function bindEvents() {
+  document.getElementById('crumb').addEventListener('click', (event) => {
+    const platformButton = event.target.closest('[data-platform-hash]');
+    if (!platformButton || platformButton.dataset.platformHash === DS.game.hash) return;
+
+    const params = new URLSearchParams(viewUrl(viewerState.type, viewerState.name, viewerState.member, null, null));
+    params.set('hash', platformButton.dataset.platformHash);
+
+    location.assign('?' + params.toString());
+  });
+
   typeTabs.addEventListener('click', (event) => {
     if (event.target.closest('[data-list-toggle]')) {
       setListOpen(!panes.hasAttribute('data-list-open'));
@@ -2553,6 +2563,18 @@ function bindEvents() {
   window.addEventListener('popstate', () => applyLocation('none'));
 }
 
+function platformSwitchHtml(game) {
+  if (game.platforms.length < 2) return '<span class="tag">' + escapeHtml(game.platform) + '</span>';
+
+  const buttons = game.platforms.map(
+    (platform) =>
+      '<button type="button" data-platform-hash="' + escapeHtml(platform.hash) + '" aria-pressed="' + (platform.hash === game.hash) + '">' +
+      escapeHtml(platform.platform) + '</button>',
+  );
+
+  return '<div class="segmented platform-switch" role="group" aria-label="Platform">' + buttons.join('') + '</div>';
+}
+
 function renderCrumb() {
   const game = DS.game;
 
@@ -2560,6 +2582,7 @@ function renderCrumb() {
     thumbHtml(game) +
     '<span class="game-name">' + escapeHtml(game.name) + '</span>' +
     '<span class="tag">' + escapeHtml(game.engine) + '</span>' +
+    platformSwitchHtml(game) +
     '<span class="when">Updated ' + timeAgo(game.uploaded) + ' by ' + uploaderLinkHtml(game.uploader, game.uploaderLink) + '</span>';
 }
 

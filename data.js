@@ -8,9 +8,7 @@ const DS_ENGINES = {
   'Source-Engine': 'Source',
 };
 
-const DS_ENGINE_PREVIOUS_FOLDERS = {
-  'Unity-Engine': ['Unity'],
-};
+const DS_PLATFORMS = ['Steam', 'Epic', 'Xbox', 'Official', 'Android', 'iOS'];
 
 const DS_REPO = 'Spuckwaffel/dumpspace';
 const DS_DATA_ROOT = 'https://raw.githubusercontent.com/' + DS_REPO + '/refs/heads/main/';
@@ -44,11 +42,36 @@ async function dsJson(path) {
   return response.json();
 }
 
+const DS_HIDDEN_TEXT = /[\p{M}\p{Cf}\p{Co}]|\\u00[01][0-9a-f]/iu;
+const DS_HIDDEN_RUNS = /[\p{M}\p{Cf}\p{Co}]+|(?<!\\)\\u00[01][0-9a-f]/giu;
+const DS_ACCENTED_CHARACTER = /[\p{L}\p{N}]/u;
+const DS_INVISIBLE_CHARACTER = /[\p{Cf}\p{Co}]/u;
+
+function dsHiddenCharacterToken(character) {
+  const codePoint = character.codePointAt(0);
+  const diacriticIndex = codePoint - 0x300;
+
+  if (diacriticIndex >= 0 && diacriticIndex < 26) return String.fromCharCode(65 + diacriticIndex);
+
+  return '_' + codePoint.toString(16).toUpperCase() + '_';
+}
+
+function dsCleanText(text) {
+  return text.replace(DS_HIDDEN_RUNS, (run, offset) => {
+    if (run.startsWith('\\')) return dsHiddenCharacterToken(String.fromCharCode(parseInt(run.slice(2), 16)));
+
+    const isAccent = run.length < 3 && DS_ACCENTED_CHARACTER.test(text[offset - 1] || '') && !DS_INVISIBLE_CHARACTER.test(run);
+    if (isAccent) return run;
+
+    return Array.from(run, dsHiddenCharacterToken).join('');
+  });
+}
+
 async function dsGzipJson(path) {
   const response = await dsFetch(path);
   const text = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).text();
 
-  return JSON.parse(text);
+  return JSON.parse(DS_HIDDEN_TEXT.test(text) ? dsCleanText(text) : text);
 }
 
 const DS_HASH_PATTERN = /^[0-9a-f]{4,64}$/i;
@@ -211,37 +234,81 @@ function dsIsSafeSegment(segment) {
   return typeof segment === 'string' && segment.length > 0 && !/[\/\\?#%\u0000-\u001f]/.test(segment) && !segment.startsWith('.');
 }
 
-function dsGame(game) {
-  if (!game || typeof game !== 'object') return null;
+function dsIsSafePath(path) {
+  return typeof path === 'string' && path.split('/').every(dsIsSafeSegment);
+}
 
-  if (typeof game.hash !== 'string' || !DS_HASH_PATTERN.test(game.hash)) return null;
+function dsPlatform(listedPlatform, engineFolder, previousCommit) {
+  if (!listedPlatform || typeof listedPlatform !== 'object') return null;
 
-  if (!Object.hasOwn(DS_ENGINES, game.engine) || !dsIsSafeSegment(game.location)) return null;
+  if (typeof listedPlatform.hash !== 'string' || !DS_HASH_PATTERN.test(listedPlatform.hash)) return null;
 
-  const uploader = game.uploader && typeof game.uploader === 'object' ? game.uploader : {};
+  if (!DS_PLATFORMS.includes(listedPlatform.platform) || !dsIsSafePath(listedPlatform.location)) return null;
+
+  if (listedPlatform.location.split('/').length !== 2) return null;
+
+  const uploader = listedPlatform.uploader && typeof listedPlatform.uploader === 'object' ? listedPlatform.uploader : {};
+  const previousFolders = Array.isArray(listedPlatform.previousFolders) ? listedPlatform.previousFolders.filter(dsIsSafePath) : [];
 
   return {
-    hash: game.hash,
-    name: dsText(game.name),
-    engine: DS_ENGINES[game.engine],
-    uploaded: Math.floor(dsNumber(game.uploaded) / 1000),
+    hash: listedPlatform.hash,
+    platform: listedPlatform.platform,
+    uploaded: Math.floor(dsNumber(listedPlatform.uploaded) / 1000),
     uploader: dsText(uploader.name),
     uploaderLink: dsSafeUrl(uploader.link),
-    directory: 'Games/' + game.engine + '/' + game.location + '/',
-    directories: [game.engine, ...(DS_ENGINE_PREVIOUS_FOLDERS[game.engine] || [])].map((folder) => 'Games/' + folder + '/' + game.location + '/'),
+    directory: 'Games/' + engineFolder + '/' + listedPlatform.location + '/',
+    previousDirectories: previousFolders.map((folder) => 'Games/' + folder + '/'),
+    previousCommit,
+  };
+}
+
+function dsGame(listedGame, previousCommit) {
+  if (!listedGame || typeof listedGame !== 'object' || !Object.hasOwn(DS_ENGINES, listedGame.engine)) return null;
+
+  const listedPlatforms = Array.isArray(listedGame.platforms) ? listedGame.platforms : [];
+
+  const platforms = listedPlatforms
+    .map((listedPlatform) => dsPlatform(listedPlatform, listedGame.engine, previousCommit))
+    .filter(Boolean)
+    .sort((first, second) => DS_PLATFORMS.indexOf(first.platform) - DS_PLATFORMS.indexOf(second.platform));
+
+  if (!platforms.length) return null;
+
+  const latest = platforms.reduce((newest, platform) => (platform.uploaded > newest.uploaded ? platform : newest));
+
+  const shared = {
+    name: dsText(listedGame.name),
+    engine: DS_ENGINES[listedGame.engine],
+    folder: platforms[0].directory.replace(/[^/]+\/$/, ''),
+    platforms: [],
+  };
+
+  for (const platform of platforms) shared.platforms.push({ ...shared, ...platform });
+
+  return {
+    ...shared,
+    hash: platforms[0].hash,
+    uploaded: latest.uploaded,
+    uploader: latest.uploader,
+    uploaderLink: latest.uploaderLink,
   };
 }
 
 function dsGameList(gameList) {
   const listed = gameList && Array.isArray(gameList.games) ? gameList.games : [];
+  const previousCommit = gameList && dsIsSha(gameList.previousFoldersCommit) ? gameList.previousFoldersCommit : 'main';
   const games = [];
 
   listed.forEach((listedGame, index) => {
-    const game = dsGame(listedGame);
+    const game = dsGame(listedGame, previousCommit);
     if (game) games.push({ ...game, addedOrder: index });
   });
 
   return games;
+}
+
+function dsPlatformsByHash(games) {
+  return new Map(games.flatMap((game) => game.platforms.map((platform) => [platform.hash, platform])));
 }
 
 async function loadHomeData() {
@@ -252,7 +319,7 @@ async function loadHomeData() {
   ]);
 
   const games = dsGameList(gameList);
-  const gamesByHash = new Map(games.map((game) => [game.hash, game]));
+  const gamesByHash = dsPlatformsByHash(games);
 
   const star = (Array.isArray(starboard) ? starboard : [])
     .filter((contributor) => contributor && typeof contributor === 'object')
@@ -308,7 +375,7 @@ function dsTypeData(type, info) {
 }
 
 async function dsSectionInfo(game, type, sha) {
-  const directories = sha ? game.directories : [game.directory];
+  const directories = sha ? [game.directory, ...game.previousDirectories] : [game.directory];
 
   for (const directory of directories) {
     try {
@@ -332,7 +399,7 @@ async function loadGameType(game, type, sha = null) {
 async function loadGameData(hash, sha = null) {
   const gameList = await dsJson(DS_DATA_ROOT + 'Games/GameList.json');
 
-  const game = dsGameList(gameList).find((entry) => entry.hash === hash);
+  const game = dsPlatformsByHash(dsGameList(gameList)).get(hash);
   if (!game) throw new Error('No game with hash "' + hash + '" in GameList.json');
 
   if (sha && !dsIsSha(sha)) throw new Error('"' + sha + '" is not a commit hash');
@@ -385,10 +452,15 @@ async function loadGameHistory(game) {
   const seen = new Set();
   const versions = [];
 
-  for (const directory of game.directories) {
-    const path = directory.replace(/\/$/, '');
+  const sources = [
+    { path: game.directory, from: 'main' },
+    ...game.previousDirectories.map((directory) => ({ path: directory, from: game.previousCommit })),
+  ];
 
-    let from = 'main';
+  for (const source of sources) {
+    const path = source.path.replace(/\/$/, '');
+
+    let from = source.from;
 
     for (let page = 0; page < 10; page++) {
       const url = 'https://api.github.com/repos/' + DS_REPO + '/commits?path=' + encodeURIComponent(path) + '&per_page=100&sha=' + from;

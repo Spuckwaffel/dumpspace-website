@@ -760,6 +760,18 @@ mark {
   color: var(--fg-3);
 }
 
+.game-card .sub .uploader-link {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-card .sub .num {
+  flex: none;
+  white-space: nowrap;
+}
+
 .activity {
   border-left: 1px solid var(--line);
   overflow-y: auto;
@@ -806,9 +818,7 @@ mark {
 
 .activity-item .title {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .activity-item .title b {
@@ -818,9 +828,7 @@ mark {
 .activity-item .meta {
   font-size: 12px;
   color: var(--fg-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .verb-added {
@@ -1165,6 +1173,16 @@ mark {
   font-size: 12px;
   color: var(--fg-3);
   white-space: nowrap;
+}
+
+.crumb .platform-switch {
+  flex: none;
+}
+
+.crumb .platform-switch button {
+  height: 20px;
+  padding: 0 8px;
+  font-size: 12px;
 }
 
 .palette-trigger {
@@ -2658,9 +2676,7 @@ a.tree-row:hover {
 
 .update-row .title {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .update-row .title b {
@@ -2670,9 +2686,7 @@ a.tree-row:hover {
 .update-row .meta {
   font-size: 12px;
   color: var(--fg-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .load-more {
@@ -2916,9 +2930,8 @@ a.tree-row:hover {
 }
 
 .hash-row .name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 760px) {
