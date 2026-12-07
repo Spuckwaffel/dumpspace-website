@@ -2335,6 +2335,39 @@ a.tree-row:hover {
   color: var(--diff-removed);
 }
 
+.drawer-wide {
+  width: 760px;
+}
+
+.config-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 12px 10px;
+}
+
+.config-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.config-code {
+  margin: 0 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  overflow-x: auto;
+}
+
+.history-hint code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--fg-2);
+}
+
 .history-row {
   display: flex;
   align-items: center;

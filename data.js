@@ -20,6 +20,8 @@ const DS_FILES = {
   enums: 'EnumsInfo.json.gz',
   offsets: 'OffsetsInfo.json.gz',
   interfaces: 'InterfacesInfo.json.gz',
+  config: 'UEDumper.toml.gz',
+  decryption: 'UEDumper.lua.gz',
 };
 
 const DS_FLAT_TYPES = ['offsets', 'interfaces'];
@@ -67,9 +69,14 @@ function dsCleanText(text) {
   });
 }
 
-async function dsGzipJson(path) {
+async function dsGzipText(path) {
   const response = await dsFetch(path);
-  const text = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).text();
+
+  return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).text();
+}
+
+async function dsGzipJson(path) {
+  const text = await dsGzipText(path);
 
   return JSON.parse(DS_HIDDEN_TEXT.test(text) ? dsCleanText(text) : text);
 }
@@ -253,6 +260,8 @@ function dsPlatform(listedPlatform, engineFolder, previousCommit) {
   return {
     hash: listedPlatform.hash,
     platform: listedPlatform.platform,
+    hasConfig: listedPlatform.config === true,
+    hasDecryption: listedPlatform.decryption === true,
     uploaded: Math.floor(dsNumber(listedPlatform.uploaded) / 1000),
     uploader: dsText(uploader.name),
     uploaderLink: dsSafeUrl(uploader.link),
@@ -388,6 +397,20 @@ async function dsSectionInfo(game, type, sha) {
   }
 
   return { data: [], missing: true };
+}
+
+async function loadConfigFile(game, type, sha = null) {
+  const directories = sha ? [game.directory, ...game.previousDirectories] : [game.directory];
+
+  for (const directory of directories) {
+    try {
+      return await dsGzipText(dsFileUrl(directory, type, sha));
+    } catch (error) {
+      if (error.status !== 404) throw error;
+    }
+  }
+
+  return null;
 }
 
 async function loadGameType(game, type, sha = null) {

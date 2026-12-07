@@ -145,6 +145,8 @@ const historyDrawer = document.getElementById('history');
 const historyList = document.getElementById('history-list');
 const dumpDrawer = document.getElementById('dump-drawer');
 const dumpBody = document.getElementById('dump-body');
+const configDrawer = document.getElementById('config-drawer');
+const configBody = document.getElementById('config-body');
 const globalSearch = document.getElementById('global-search');
 const panes = document.querySelector('.panes');
 
@@ -2023,6 +2025,119 @@ async function downloadDump() {
   link.click();
 }
 
+const CONFIG_FILES = [
+  { type: 'config', label: 'Engine config', fileName: 'UEDumper.toml' },
+  { type: 'decryption', label: 'Decryption script', fileName: 'UEDumper.lua' },
+];
+
+const configState = {
+  type: 'config',
+  texts: {},
+  loading: false,
+  error: '',
+};
+
+function availableConfigFiles() {
+  return CONFIG_FILES.filter((file) => (file.type === 'config' ? DS.game.hasConfig : DS.game.hasDecryption));
+}
+
+function configDownloadName(file) {
+  if (file.type !== 'decryption') return file.fileName;
+
+  const script = /^\s*Script\s*=\s*['"]([^'"]+)['"]/m.exec(configState.texts.config || '');
+  const scriptName = script && script[1].split(/[\/\\]/).pop();
+
+  return scriptName && scriptName.endsWith('.lua') ? scriptName : file.fileName;
+}
+
+function configHintHtml() {
+  return (
+    '<p class="history-hint">Save the engine config as <code>Configs/&lt;game executable&gt;.toml</code> next to UEDumper. ' +
+    'The decryption script goes where the config’s <code>[Decryption] Script</code> points, relative to <code>Configs</code>.</p>'
+  );
+}
+
+function renderConfig() {
+  const files = availableConfigFiles();
+  const file = files.find((candidate) => candidate.type === configState.type) || files[0];
+  const text = configState.texts[file.type];
+
+  const tabs = files
+    .map((candidate) => '<button type="button" data-config-type="' + candidate.type + '" aria-pressed="' + (candidate === file) + '">' + escapeHtml(candidate.label) + '</button>')
+    .join('');
+
+  let content = '';
+
+  if (configState.loading) content = '<p class="dump-status">Loading ' + escapeHtml(file.fileName) + '…</p>';
+  else if (configState.error) content = '<p class="dump-status dump-error">' + escapeHtml(configState.error) + '</p>';
+  else if (text !== undefined) content = '<pre class="code config-code">' + escapeHtml(text) + '</pre>';
+
+  const disabled = text === undefined ? ' disabled' : '';
+
+  configBody.innerHTML =
+    configHintHtml() +
+    '<div class="config-toolbar"><div class="segmented" role="group" aria-label="File">' + tabs + '</div>' +
+    '<div class="config-actions"><button class="button" type="button" id="config-copy"' + disabled + '>Copy</button>' +
+    '<button class="button button-primary" type="button" id="config-download"' + disabled + '>Download ' + escapeHtml(configDownloadName(file)) + '</button></div></div>' +
+    content;
+}
+
+async function showConfigFile(type) {
+  configState.type = type;
+  configState.error = '';
+
+  if (configState.texts[type] !== undefined) {
+    renderConfig();
+    return;
+  }
+
+  configState.loading = true;
+  renderConfig();
+
+  try {
+    const text = await loadConfigFile(DS.game, type, DS.sha);
+
+    if (text === null) configState.error = 'This upload has no ' + CONFIG_FILES.find((file) => file.type === type).fileName + '.';
+    else configState.texts[type] = text;
+  } catch (error) {
+    configState.error = 'Couldn’t load the file: ' + error.message;
+  }
+
+  configState.loading = false;
+
+  if (configState.type === type) renderConfig();
+}
+
+function openConfig() {
+  configDrawer.hidden = false;
+  document.getElementById('config-subtitle').textContent = DS.game.name + ' · ' + DS.game.platform;
+
+  const files = availableConfigFiles();
+
+  if (!files.some((file) => file.type === configState.type)) configState.type = files[0].type;
+
+  showConfigFile(configState.type);
+}
+
+function closeConfig() {
+  configDrawer.hidden = true;
+}
+
+function downloadConfig() {
+  const file = CONFIG_FILES.find((candidate) => candidate.type === configState.type);
+  const text = configState.texts[file.type];
+  if (text === undefined) return;
+
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  const link = document.createElement('a');
+
+  link.href = url;
+  link.download = configDownloadName(file);
+  link.click();
+
+  setTimeout(() => URL.revokeObjectURL(url));
+}
+
 const SEARCH_LIMIT = 200;
 
 const searchState = {
@@ -2493,6 +2608,23 @@ function bindEvents() {
     if (event.target.closest('#dump-download')) downloadDump();
   });
 
+  document.getElementById('open-config').addEventListener('click', openConfig);
+
+  document.getElementById('close-config').addEventListener('click', closeConfig);
+
+  configDrawer.addEventListener('mousedown', (event) => {
+    if (event.target === configDrawer) closeConfig();
+  });
+
+  configBody.addEventListener('click', (event) => {
+    const typeButton = event.target.closest('[data-config-type]');
+    if (typeButton) showConfigFile(typeButton.dataset.configType);
+
+    if (event.target.closest('#config-download')) downloadConfig();
+
+    if (event.target.closest('#config-copy')) copyText(configState.texts[configState.type], 'Copied ' + configDownloadName(CONFIG_FILES.find((file) => file.type === configState.type)));
+  });
+
   historyList.addEventListener('click', (event) => {
     const compareButton = event.target.closest('[data-compare]');
     if (compareButton) {
@@ -2558,6 +2690,8 @@ function bindEvents() {
     if (!historyDrawer.hidden) closeHistory();
 
     if (!dumpDrawer.hidden) closeDump();
+
+    if (!configDrawer.hidden) closeConfig();
   });
 
   window.addEventListener('popstate', () => applyLocation('none'));
@@ -2607,6 +2741,8 @@ async function startViewer() {
   }
 
   renderCrumb();
+
+  document.getElementById('open-config').hidden = !DS.game.hasConfig && !DS.game.hasDecryption;
 
   bindEvents();
 
